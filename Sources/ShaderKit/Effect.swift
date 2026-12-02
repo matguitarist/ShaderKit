@@ -1,0 +1,156 @@
+import Foundation
+
+/// Text in English, with French when the effect has it.
+public struct EffectText: Sendable, Hashable {
+    public let english: String
+    public let french: String?
+
+    public init(english: String, french: String? = nil) {
+        self.english = english
+        self.french = french
+    }
+
+    /// The French text when the app runs in French, else the English.
+    public func resolved(for locale: Locale = .current) -> String {
+        if locale.language.languageCode == .french, let french { return french }
+        return english
+    }
+}
+
+/// One adjustable value of an effect, a slider in a settings screen.
+public struct EffectParameter: Identifiable, Sendable, Hashable {
+    public let id: String
+    public let name: EffectText
+    public let range: ClosedRange<Float>
+    public let defaultValue: Float
+}
+
+/// A picture effect: Metal Shading Language source with a header that names it and its parameters.
+///
+/// The header is comment lines at the top of the file:
+///
+///     // @name Handheld LCD | Écran de console portable
+///     // @summary What it looks like. | À quoi il ressemble.
+///     // @credit Written for ShaderKit (MIT)
+///     // @param grid 0 1 0.5 | Grid | Grille        (id, lowest, highest, default, names)
+///
+/// The source defines `sk_fragment` against the prelude's contract (`SKUniforms`, `SKVertex`).
+public struct Effect: Identifiable, Sendable, Hashable {
+    public let id: String
+    public let name: EffectText
+    public let summary: EffectText
+    public let credit: String
+    /// At most eight, in the order the shader reads them from `SKUniforms.params`.
+    public let parameters: [EffectParameter]
+    /// The effect's own source, without the prelude.
+    public let source: String
+
+    public enum ParseError: Error, Equatable, CustomStringConvertible {
+        case missing(String)
+        case badParameter(String)
+        case tooManyParameters
+
+        public var description: String {
+            switch self {
+            case .missing(let tag): "The effect has no @\(tag) line."
+            case .badParameter(let line): "Can't read the parameter line: \(line)"
+            case .tooManyParameters: "An effect has at most eight parameters."
+            }
+        }
+    }
+
+    public init(id: String, source: String) throws {
+        var name: EffectText?
+        var summary: EffectText?
+        var credit = ""
+        var parameters: [EffectParameter] = []
+        for raw in source.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("// @") else {
+                if line.isEmpty || line.hasPrefix("//") { continue } else { break }
+            }
+            let body = line.dropFirst(4)
+            let tag = body.prefix { !$0.isWhitespace }
+            let rest = body.dropFirst(tag.count).trimmingCharacters(in: .whitespaces)
+            switch tag {
+            case "name": name = Self.text(rest)
+            case "summary": summary = Self.text(rest)
+            case "credit": credit = rest
+            case "param":
+                let parts = rest.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                let numbers = parts.first?.split(separator: " ") ?? []
+                guard parts.count >= 2, numbers.count == 4,
+                      let low = Float(numbers[1]), let high = Float(numbers[2]), let value = Float(numbers[3]),
+                      low < high, (low...high).contains(value)
+                else { throw ParseError.badParameter(line) }
+                let english = parts[1]
+                let french = parts.count > 2 ? parts[2] : nil
+                parameters.append(EffectParameter(id: String(numbers[0]), name: EffectText(english: english, french: french),
+                                                  range: low...high, defaultValue: value))
+            default: continue
+            }
+        }
+        guard let name else { throw ParseError.missing("name") }
+        guard let summary else { throw ParseError.missing("summary") }
+        guard parameters.count <= 8 else { throw ParseError.tooManyParameters }
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.credit = credit
+        self.parameters = parameters
+        self.source = source
+    }
+
+    private static func text(_ value: String) -> EffectText {
+        let parts = value.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        return EffectText(english: parts[0], french: parts.count > 1 ? parts[1] : nil)
+    }
+
+    /// What a host compiles: the prelude, then the effect.
+    public var program: String { EffectCatalog.prelude + "\n" + source }
+
+    /// The values in the shader's order: the ones given (clamped to their range), defaults for the rest.
+    public func values(_ chosen: [String: Float] = [:]) -> [Float] {
+        parameters.map { p in
+            guard let v = chosen[p.id], v.isFinite else { return p.defaultValue }
+            return min(max(v, p.range.lowerBound), p.range.upperBound)
+        }
+    }
+
+    /// The values as one line, "0.5,1,0.35", for hosts that read them from text.
+    public func valueList(_ chosen: [String: Float] = [:]) -> String {
+        values(chosen).map { String(format: "%g", Double($0)) }.joined(separator: ",")
+    }
+
+    /// Writes the program to `folder/<id>.metal` and returns its URL.
+    @discardableResult
+    public func writeProgram(into folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "\(id).metal")
+        try Data(program.utf8).write(to: url, options: .atomic)
+        return url
+    }
+}
+
+/// The effects that come with ShaderKit.
+public enum EffectCatalog {
+    /// The contract every effect's source follows; hosts compile it in front of the effect.
+    public static let prelude: String = (try? String(contentsOf: folder.appending(path: "Prelude.metal"), encoding: .utf8)) ?? ""
+
+    /// In the order a picker shows them.
+    public static let all: [Effect] = {
+        let order = ["lcd-grid", "crt-arcade", "crt-tv", "rounded-pixels"]
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let effects = files
+            .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
+            .compactMap { url -> Effect? in
+                guard let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+                return try? Effect(id: url.deletingPathExtension().lastPathComponent, source: source)
+            }
+        return effects.sorted { (order.firstIndex(of: $0.id) ?? order.count, $0.id) < (order.firstIndex(of: $1.id) ?? order.count, $1.id) }
+    }()
+
+    public static func effect(id: String) -> Effect? { all.first { $0.id == id } }
+
+    static var folder: URL { Bundle.module.resourceURL!.appending(path: "Effects") }
+}

@@ -1,0 +1,100 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Testing
+@testable import ShaderKit
+
+struct CatalogTests {
+    @Test func catalogHasEveryEffectInOrder() {
+        #expect(EffectCatalog.all.map(\.id) == ["lcd-grid", "crt-arcade", "crt-tv", "rounded-pixels"])
+        #expect(EffectCatalog.prelude.contains("struct SKUniforms"))
+    }
+
+    @Test func everyEffectHasFrenchAndSaneParameters() {
+        for effect in EffectCatalog.all {
+            #expect(effect.name.french != nil, "\(effect.id)")
+            #expect(effect.summary.french != nil, "\(effect.id)")
+            #expect(!effect.credit.isEmpty, "\(effect.id)")
+            #expect(Set(effect.parameters.map(\.id)).count == effect.parameters.count)
+            for p in effect.parameters {
+                #expect(p.range.contains(p.defaultValue))
+                #expect(p.name.french != nil, "\(effect.id).\(p.id)")
+            }
+        }
+    }
+
+    @Test func valuesAreClampedAndOrdered() throws {
+        let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        #expect(effect.values(["brightness": 9, "grid": 0.25]) == [0.25, 0.35, 1.6])
+        #expect(effect.valueList() == "0.5,0.35,1.15")
+        #expect(effect.values(["grid": .nan]) == [0.5, 0.35, 1.15])
+    }
+
+    @Test func headerErrors() {
+        #expect(throws: Effect.ParseError.missing("name")) { try Effect(id: "x", source: "// @summary s\n") }
+        #expect(throws: Effect.ParseError.badParameter("// @param a 0 1 2 | A")) {
+            try Effect(id: "x", source: "// @name n\n// @summary s\n// @param a 0 1 2 | A\n")
+        }
+    }
+
+    @Test func programIsPreludeThenEffect() throws {
+        let effect = try #require(EffectCatalog.all.first)
+        #expect(effect.program.hasPrefix(EffectCatalog.prelude))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ShaderKitTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try effect.writeProgram(into: folder)
+        #expect(try String(contentsOf: url, encoding: .utf8) == effect.program)
+    }
+}
+
+struct RendererTests {
+    @Test func uniformsMatchThePrelude() {
+        #expect(MemoryLayout<EffectRenderer.Uniforms>.size == 56)
+    }
+
+    @Test(arguments: EffectCatalog.all)
+    func effectDrawsTheTestPicture(effect: Effect) throws {
+        let renderer = try EffectRenderer()
+        let picture = TestPicture.scene()
+        let out = try renderer.render(effect, values: effect.values(), picture: picture, width: 960, height: 640)
+        #expect(out.width == 960 && out.height == 640)
+        let source = Self.meanBrightness(picture), drawn = Self.meanBrightness(out)
+        // Not black, not blown out: within a sensible range of the original's brightness.
+        #expect(drawn > source * 0.45 && drawn < source * 1.5, "\(effect.id): \(drawn) vs \(source)")
+    }
+
+    @Test func roundedPixelsKeepsFlatAreasAndChangesEdges() throws {
+        let effect = try #require(EffectCatalog.effect(id: "rounded-pixels"))
+        let renderer = try EffectRenderer()
+        // A 4x4 picture with a black diagonal staircase on white.
+        var px = [UInt8](repeating: 255, count: 4 * 4 * 4)
+        for i in 0..<4 { for c in 0..<3 { px[(i * 4 + i) * 4 + c] = 0 } }
+        let picture = try EffectRenderer.image(px, width: 4, height: 4)
+        let out = try EffectRenderer.rgba(renderer.render(effect, values: effect.values(), picture: picture, width: 8, height: 8)).0
+        func red(_ x: Int, _ y: Int) -> UInt8 { out[(y * 8 + x) * 4] }
+        #expect(red(0, 0) == 0)          // the black pixel stays
+        #expect(red(7, 0) == 255)        // a far white corner stays
+        #expect(red(1, 2) == 0)          // the staircase's corner is filled in
+    }
+
+    /// SHADERKIT_SHEET=<folder> swift test writes each effect's preview as a PNG, to look at.
+    @Test func writeSheetWhenAsked() throws {
+        guard let folder = ProcessInfo.processInfo.environment["SHADERKIT_SHEET"] else { return }
+        let renderer = try EffectRenderer()
+        let picture = TestPicture.scene()
+        for effect in EffectCatalog.all {
+            let out = try renderer.render(effect, values: effect.values(), picture: picture, width: 960, height: 640)
+            let url = URL(filePath: folder).appending(path: "\(effect.id).png") as CFURL
+            let dest = try #require(CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(dest, out, nil)
+            #expect(CGImageDestinationFinalize(dest))
+        }
+    }
+
+    static func meanBrightness(_ image: CGImage) -> Double {
+        let (bytes, w, h) = try! EffectRenderer.rgba(image)
+        var sum = 0.0
+        for i in stride(from: 0, to: w * h * 4, by: 4) { sum += Double(bytes[i]) + Double(bytes[i + 1]) + Double(bytes[i + 2]) }
+        return sum / Double(w * h * 3)
+    }
+}
