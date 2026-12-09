@@ -10,10 +10,24 @@ public struct EffectText: Sendable, Hashable {
         self.french = french
     }
 
-    /// The French text when the app runs in French, else the English.
+    /// The French text when `locale` is French, else the English. `Locale.current` follows the Mac's
+    /// region settings, which can differ from the language the app's own text is in: a settings screen
+    /// wants `inAppLanguage` (or `resolved(for: .app)` with AppShellKit).
     public func resolved(for locale: Locale = .current) -> String {
         if locale.language.languageCode == .french, let french { return french }
         return english
+    }
+
+    /// The text in the language the app's own text is in (its main bundle's first localization),
+    /// so it matches the words around it even when the Mac runs in another language.
+    public var inAppLanguage: String { resolved(in: .main) }
+
+    /// The text in the language `bundle` shows (its first preferred localization).
+    public func resolved(in bundle: Bundle) -> String { resolved(preferring: bundle.preferredLocalizations) }
+
+    /// The text in the first of `languages` ("fr-CA", "en"): French when it is French, else English.
+    public func resolved(preferring languages: [String]) -> String {
+        resolved(for: Locale(identifier: languages.first ?? "en"))
     }
 }
 

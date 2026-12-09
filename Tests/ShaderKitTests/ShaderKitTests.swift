@@ -84,6 +84,17 @@ struct CatalogTests {
         #expect(effect.parameters.last?.defaultValue == 1)
     }
 
+    @Test func textFollowsTheAppsLanguageNotOnlyTheMacs() {
+        let text = EffectText(english: "Grid", french: "Grille")
+        #expect(text.resolved(preferring: ["fr-CA", "en"]) == "Grille")
+        #expect(text.resolved(preferring: ["en", "fr"]) == "Grid")
+        #expect(text.resolved(preferring: []) == "Grid")
+        #expect(EffectText(english: "Grid").resolved(preferring: ["fr"]) == "Grid")
+        #expect(text.resolved(in: .main) == text.resolved(preferring: Bundle.main.preferredLocalizations))
+        #expect(text.inAppLanguage == text.resolved(in: .main))
+        #expect(text.resolved(for: Locale(identifier: "fr_FR")) == "Grille")
+    }
+
     @Test func programIsPreludeThenEffect() throws {
         let effect = try #require(EffectCatalog.all.first)
         #expect(effect.program.hasPrefix(EffectCatalog.prelude))
