@@ -78,6 +78,12 @@ struct CatalogTests {
 }
 
 struct RendererTests {
+    @Test func noMetalDoesntSayMacOnIOS() {
+        let text = EffectRenderer.Failure.noMetal.description
+        #expect(!text.contains("Mac"))
+        #expect(text.contains("Metal"))
+    }
+
     @Test func uniformsMatchThePrelude() {
         #expect(MemoryLayout<EffectRenderer.Uniforms>.size == 56)
     }

@@ -12,7 +12,7 @@ public final class EffectRenderer {
 
         public var description: String {
             switch self {
-            case .noMetal: "This Mac has no Metal device."
+            case .noMetal: "This device has no Metal GPU."
             case .compile(let effect, let message): "The effect \(effect) doesn't compile: \(message)"
             case .render(let message): "The effect couldn't draw: \(message)"
             }
