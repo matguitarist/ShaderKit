@@ -49,12 +49,15 @@ public struct Effect: Identifiable, Sendable, Hashable {
         case missing(String)
         case badParameter(String)
         case tooManyParameters
+        /// Two @param lines with one id: they'd share one value.
+        case duplicateParameter(String)
 
         public var description: String {
             switch self {
             case .missing(let tag): "The effect has no @\(tag) line."
             case .badParameter(let line): "Can't read the parameter line: \(line)"
             case .tooManyParameters: "An effect has at most eight parameters."
+            case .duplicateParameter(let id): "Two parameters are named \(id)."
             }
         }
     }
@@ -66,10 +69,12 @@ public struct Effect: Identifiable, Sendable, Hashable {
         var parameters: [EffectParameter] = []
         for raw in source.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            guard line.hasPrefix("// @") else {
+            // "// @tag", with spaces or tabs between the slashes and the @.
+            let comment = line.hasPrefix("//") ? line.dropFirst(2).drop(while: \.isWhitespace) : nil
+            guard let comment, comment.hasPrefix("@") else {
                 if line.isEmpty || line.hasPrefix("//") { continue } else { break }
             }
-            let body = line.dropFirst(4)
+            let body = comment.dropFirst()
             let tag = body.prefix { !$0.isWhitespace }
             let rest = body.dropFirst(tag.count).trimmingCharacters(in: .whitespaces)
             switch tag {
@@ -78,11 +83,14 @@ public struct Effect: Identifiable, Sendable, Hashable {
             case "credit": credit = rest
             case "param":
                 let parts = rest.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
-                let numbers = parts.first?.split(separator: " ") ?? []
+                let numbers = parts.first?.split(whereSeparator: \.isWhitespace) ?? []
                 guard parts.count >= 2, numbers.count == 4,
                       let low = Float(numbers[1]), let high = Float(numbers[2]), let value = Float(numbers[3]),
                       low < high, (low...high).contains(value)
                 else { throw ParseError.badParameter(line) }
+                guard !parameters.contains(where: { $0.id == numbers[0] }) else {
+                    throw ParseError.duplicateParameter(String(numbers[0]))
+                }
                 let english = parts[1]
                 let french = parts.count > 2 ? parts[2] : nil
                 parameters.append(EffectParameter(id: String(numbers[0]), name: EffectText(english: english, french: french),

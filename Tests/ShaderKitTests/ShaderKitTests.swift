@@ -68,6 +68,22 @@ struct CatalogTests {
         #expect((try? Effect(id: "x", source: "// @name n |\n// @summary s\n"))?.name == EffectText(english: "n"))
     }
 
+    @Test func aDuplicateParameterIdIsRejected() {
+        // Two sliders with one id would share one value and the second would never reach the shader.
+        #expect(throws: Effect.ParseError.duplicateParameter("a")) {
+            try Effect(id: "x", source: "// @name n\n// @summary s\n// @param a 0 1 0.5 | A\n// @param a 0 2 1 | A again\n")
+        }
+    }
+
+    @Test func aParameterLineWithTabsReads() throws {
+        let effect = try Effect(id: "x", source: "// @name n\n// @summary s\n//\t@param\tgrid\t0\t1\t0.5\t|\tGrid\t|\tGrille\n"
+            + "// @param  glow   0  2   1 | Glow\n")
+        #expect(effect.parameters.map(\.id) == ["grid", "glow"])
+        #expect(effect.parameters.first?.range == 0...1)
+        #expect(effect.parameters.first?.name == EffectText(english: "Grid", french: "Grille"))
+        #expect(effect.parameters.last?.defaultValue == 1)
+    }
+
     @Test func programIsPreludeThenEffect() throws {
         let effect = try #require(EffectCatalog.all.first)
         #expect(effect.program.hasPrefix(EffectCatalog.prelude))

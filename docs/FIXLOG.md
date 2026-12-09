@@ -1,5 +1,19 @@
 # Fix log
 
+## 2026-12-09 A @param line written with tabs made the effect fail to load
+
+Symptom: an effect whose header said `//\t@param\tgrid\t0\t1\t0.5 | Grid` was left out with "Can't read the parameter line", and `//\t@name` was not seen at all.
+Cause: Effect(id:source:) looked for the exact text "// @" and split the numbers on " " only, so a tab was part of a number.
+Fix: the header accepts any whitespace between "//" and "@", and splits the parameter numbers on whitespace (split(whereSeparator: \.isWhitespace)).
+Rule: When parsing text a person types, split on whitespace (\.isWhitespace), never on a literal space.
+
+## 2026-12-09 Two parameters with one id shared one slider value
+
+Symptom: none seen yet; an effect with two `@param` lines named the same loaded, and a host keyed by id (`crt-arcade.scanlines`) gave both the same value, so the second slider moved the first.
+Cause: Effect(id:source:) appended every @param line without checking its id was new; the catalogue test checked the bundled files only.
+Fix: Effect(id:source:) throws ParseError.duplicateParameter(id) on the second line with an id already used.
+Rule: When values are stored by id, reject a duplicate id where the list is built, not in a test of today's data.
+
 ## 2026-12-09 Two effects could share one compiled pipeline
 
 Symptom: none seen yet; EffectRenderer cached pipelines under effect.id + source.hashValue, so two sources whose hashes collide would draw the first effect for both.
