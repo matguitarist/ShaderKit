@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Metal
 import Testing
 @testable import ShaderKit
 
@@ -77,7 +78,8 @@ struct CatalogTests {
     }
 }
 
-struct RendererTests {
+/// What needs no GPU, so it runs everywhere.
+struct RendererContractTests {
     @Test func noMetalDoesntSayMacOnIOS() {
         let text = EffectRenderer.Failure.noMetal.description
         #expect(!text.contains("Mac"))
@@ -87,7 +89,16 @@ struct RendererTests {
     @Test func uniformsMatchThePrelude() {
         #expect(MemoryLayout<EffectRenderer.Uniforms>.size == 56)
     }
+}
 
+private var canDraw: Bool {
+    MTLCreateSystemDefaultDevice() != nil && ProcessInfo.processInfo.environment["SHADERKIT_SKIP_RENDERER"] == nil
+}
+
+/// Drawing needs a Metal device: skipped where there is none (some CI machines), or when
+/// SHADERKIT_SKIP_RENDERER is set to check that skip.
+@Suite(.enabled(if: canDraw, "no Metal device"))
+struct RendererTests {
     @Test(arguments: EffectCatalog.all)
     func effectDrawsTheTestPicture(effect: Effect) throws {
         let renderer = try EffectRenderer()
