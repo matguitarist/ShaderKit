@@ -37,6 +37,13 @@ struct CatalogTests {
         }
     }
 
+    @Test func anEmptyNameOrSummaryLineIsMissingNotACrash() {
+        #expect(throws: Effect.ParseError.missing("name")) { try Effect(id: "x", source: "// @name\n// @summary s\n") }
+        #expect(throws: Effect.ParseError.missing("name")) { try Effect(id: "x", source: "// @name   | Nom\n// @summary s\n") }
+        #expect(throws: Effect.ParseError.missing("summary")) { try Effect(id: "x", source: "// @name n\n// @summary \n") }
+        #expect((try? Effect(id: "x", source: "// @name n |\n// @summary s\n"))?.name == EffectText(english: "n"))
+    }
+
     @Test func programIsPreludeThenEffect() throws {
         let effect = try #require(EffectCatalog.all.first)
         #expect(effect.program.hasPrefix(EffectCatalog.prelude))

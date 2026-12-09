@@ -73,8 +73,8 @@ public struct Effect: Identifiable, Sendable, Hashable {
             let tag = body.prefix { !$0.isWhitespace }
             let rest = body.dropFirst(tag.count).trimmingCharacters(in: .whitespaces)
             switch tag {
-            case "name": name = Self.text(rest)
-            case "summary": summary = Self.text(rest)
+            case "name": name = Self.text(rest) ?? name
+            case "summary": summary = Self.text(rest) ?? summary
             case "credit": credit = rest
             case "param":
                 let parts = rest.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -101,9 +101,13 @@ public struct Effect: Identifiable, Sendable, Hashable {
         self.source = source
     }
 
-    private static func text(_ value: String) -> EffectText {
-        let parts = value.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-        return EffectText(english: parts[0], french: parts.count > 1 ? parts[1] : nil)
+    /// "English | Français"; nil when there is no English, so an empty line reads as missing.
+    private static func text(_ value: String) -> EffectText? {
+        let parts = value.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let english = parts.first, !english.isEmpty else { return nil }
+        let french = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
+        return EffectText(english: english, french: french)
     }
 
     /// What a host compiles: the prelude, then the effect.
