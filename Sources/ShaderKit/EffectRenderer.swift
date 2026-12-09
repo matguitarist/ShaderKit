@@ -36,7 +36,7 @@ public final class EffectRenderer {
     }
 
     private func pipeline(for effect: Effect) throws -> MTLRenderPipelineState {
-        let key = effect.id + String(effect.source.hashValue)
+        let key = Self.cacheKey(for: effect)
         if let p = pipelines[key] { return p }
         do {
             let library = try device.makeLibrary(source: effect.program, options: MTLCompileOptions())
@@ -56,6 +56,10 @@ public final class EffectRenderer {
             throw Failure.compile(effect: effect.id, message: error.localizedDescription)
         }
     }
+
+    /// What a compiled pipeline is cached under: the whole program, so two effects share one only
+    /// when they compile the same text (a hash of the source could collide and draw the wrong effect).
+    static func cacheKey(for effect: Effect) -> String { effect.program }
 
     /// The picture drawn through the effect at `width` x `height` pixels. `values` are in the
     /// effect's order (see `Effect.values`); `frame` and `time` feed effects that move.

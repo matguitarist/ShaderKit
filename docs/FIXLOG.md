@@ -1,5 +1,12 @@
 # Fix log
 
+## 2026-12-09 Two effects could share one compiled pipeline
+
+Symptom: none seen yet; EffectRenderer cached pipelines under effect.id + source.hashValue, so two sources whose hashes collide would draw the first effect for both.
+Cause: a hash is not an identity: different strings can share a hashValue, and the cache trusted it as one.
+Fix: EffectRenderer.cacheKey(for:) is the whole program (prelude + source), so a cache hit means the same text.
+Rule: Key a cache on the value itself (or a cryptographic digest), never on hashValue; hashValue is for hash tables, which still compare the keys.
+
 ## 2026-12-09 A broken effect vanished from the picker without a word
 
 Symptom: an effect file with a bad header was missing from EffectCatalog.all, with nothing in a test or a log to say why.

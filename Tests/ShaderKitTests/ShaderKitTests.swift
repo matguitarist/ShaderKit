@@ -93,6 +93,22 @@ struct RendererTests {
         #expect(drawn > source * 0.45 && drawn < source * 1.5, "\(effect.id): \(drawn) vs \(source)")
     }
 
+    @Test func anEffectWhoseSourceChangedIsCompiledAgain() throws {
+        func solid(_ value: String) throws -> Effect {
+            try Effect(id: "solid", source: "// @name Solid\n// @summary s\n"
+                + "fragment float4 sk_fragment(SKVertex in [[stage_in]]) { return float4(float3(\(value)), 1.0); }\n")
+        }
+        let white = try solid("1.0"), black = try solid("0.0")
+        // The pipeline is cached on the whole program, never on a hash that two programs can share.
+        #expect(EffectRenderer.cacheKey(for: white) == white.program)
+        #expect(EffectRenderer.cacheKey(for: white) != EffectRenderer.cacheKey(for: black))
+        let renderer = try EffectRenderer()
+        let picture = TestPicture.scene()
+        let first = try EffectRenderer.rgba(renderer.render(white, values: [], picture: picture, width: 4, height: 4)).0
+        let second = try EffectRenderer.rgba(renderer.render(black, values: [], picture: picture, width: 4, height: 4)).0
+        #expect(first[0] == 255 && second[0] == 0)
+    }
+
     @Test func roundedPixelsKeepsFlatAreasAndChangesEdges() throws {
         let effect = try #require(EffectCatalog.effect(id: "rounded-pixels"))
         let renderer = try EffectRenderer()
