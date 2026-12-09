@@ -167,6 +167,49 @@ struct RendererTests {
         #expect(red(1, 2) == 0)          // the staircase's corner is filled in
     }
 
+    @Test func aNewPictureIsDrawnNotTheOneBefore() throws {
+        let effect = try #require(EffectCatalog.effect(id: "rounded-pixels"))
+        let renderer = try EffectRenderer()
+        let white = try EffectRenderer.image([UInt8](repeating: 255, count: 4 * 4 * 4), width: 4, height: 4)
+        let black = try EffectRenderer.image([UInt8](repeating: 0, count: 4 * 4 * 4), width: 4, height: 4)
+        let a = try EffectRenderer.rgba(renderer.render(effect, values: effect.values(), picture: white, width: 8, height: 8)).0
+        let b = try EffectRenderer.rgba(renderer.render(effect, values: effect.values(), picture: black, width: 8, height: 8)).0
+        let c = try EffectRenderer.rgba(renderer.render(effect, values: effect.values(), picture: white, width: 8, height: 8)).0
+        #expect(a[0] == 255 && b[0] == 0 && c == a)
+        // Another size after the first: drawn at the new size.
+        let d = try renderer.render(effect, values: effect.values(), picture: white, width: 6, height: 2)
+        #expect(d.width == 6 && d.height == 2)
+    }
+
+    @Test func previewsDrawOffTheMainActorAndKeepThePicture() async throws {
+        let effect = try #require(EffectCatalog.effect(id: "crt-arcade"))
+        let previews = try EffectPreviewRenderer()
+        let picture = TestPicture.scene()
+        for value in stride(from: Float(0), through: 1, by: 0.25) {
+            let out = try await previews.render(effect, values: effect.values(["scanlines": value]), picture: picture,
+                                                width: 96, height: 64)
+            #expect(out?.width == 96)
+        }
+        #expect(await previews.sourceUploads == 1)
+    }
+
+    @Test func aPreviewOvertakenByANewerOneIsDropped() async throws {
+        let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        let previews = try EffectPreviewRenderer()
+        let picture = TestPicture.scene()
+        let old = previews.takeTicket(), new = previews.takeTicket()
+        #expect(try await previews.draw(ticket: old, effect, values: effect.values(), picture: picture, width: 8, height: 8) == nil)
+        #expect(try await previews.draw(ticket: new, effect, values: effect.values(), picture: picture, width: 8, height: 8) != nil)
+        // A burst: the newest always draws, whatever happened to the others.
+        let images = try await withThrowingTaskGroup(of: CGImage?.self) { group in
+            for _ in 0..<12 {
+                group.addTask { try await previews.render(effect, values: effect.values(), picture: picture, width: 8, height: 8) }
+            }
+            return try await group.reduce(into: [CGImage?]()) { $0.append($1) }
+        }
+        #expect(images.contains { $0 != nil })
+    }
+
     /// SHADERKIT_SHEET=<folder> swift test writes each effect's preview as a PNG, to look at.
     @Test func writeSheetWhenAsked() throws {
         guard let folder = ProcessInfo.processInfo.environment["SHADERKIT_SHEET"] else { return }

@@ -3,7 +3,8 @@ import Foundation
 import Metal
 
 /// Draws a picture through an effect off screen, the same way a host draws a game: for previews in
-/// settings and for tests. Not thread-safe; use one per thread (or keep it on the main actor).
+/// settings and for tests. Not thread-safe and it waits for the GPU: use one per thread, never on the
+/// main actor in an app; `EffectPreviewRenderer` wraps one off the main actor for settings screens.
 public final class EffectRenderer {
     public enum Failure: Error, CustomStringConvertible {
         case noMetal
@@ -22,6 +23,12 @@ public final class EffectRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private var pipelines: [String: MTLRenderPipelineState] = [:]
+    /// The last picture and its texture: a preview draws the same picture again and again.
+    private var source: (picture: CGImage, texture: MTLTexture)?
+    /// The last output texture, kept while the size stays the same.
+    private var target: MTLTexture?
+    /// How many times a picture was copied to the GPU, so a test can see the texture is kept.
+    private(set) var sourceUploads = 0
     private static let format = MTLPixelFormat.rgba8Unorm
 
     public init() throws {
@@ -66,16 +73,10 @@ public final class EffectRenderer {
     public func render(_ effect: Effect, values: [Float], picture: CGImage, width: Int, height: Int,
                        frame: UInt32 = 0, time: Float = 0) throws -> CGImage {
         let pipeline = try pipeline(for: effect)
-        let (pixels, sw, sh) = try Self.rgba(picture)
-        let inDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: sw, height: sh, mipmapped: false)
-        inDesc.usage = .shaderRead
-        let outDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
-        outDesc.usage = [.renderTarget, .shaderRead]
-        outDesc.storageMode = .shared
-        guard let input = device.makeTexture(descriptor: inDesc), let output = device.makeTexture(descriptor: outDesc) else {
-            throw Failure.render("no texture")
-        }
-        pixels.withUnsafeBytes { input.replace(region: MTLRegionMake2D(0, 0, sw, sh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: sw * 4) }
+        guard width > 0, height > 0 else { throw Failure.render("no size") }
+        let input = try sourceTexture(for: picture)
+        let sw = input.width, sh = input.height
+        let output = try targetTexture(width: width, height: height)
 
         var uniforms = Uniforms(sourceSize: (Float(sw), Float(sh)), outputSize: (Float(width), Float(height)),
                                 params: (0, 0, 0, 0, 0, 0, 0, 0), frame: frame, time: time)
@@ -103,6 +104,29 @@ public final class EffectRenderer {
         var out = [UInt8](repeating: 0, count: width * height * 4)
         out.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
         return try Self.image(out, width: width, height: height)
+    }
+
+    /// The picture's texture, made again only when the picture is another object.
+    private func sourceTexture(for picture: CGImage) throws -> MTLTexture {
+        if let source, source.picture === picture { return source.texture }
+        let (pixels, sw, sh) = try Self.rgba(picture)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: sw, height: sh, mipmapped: false)
+        desc.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: desc) else { throw Failure.render("no texture") }
+        pixels.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0, 0, sw, sh), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: sw * 4) }
+        source = (picture, texture)
+        sourceUploads += 1
+        return texture
+    }
+
+    private func targetTexture(width: Int, height: Int) throws -> MTLTexture {
+        if let target, target.width == width, target.height == height { return target }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: desc) else { throw Failure.render("no texture") }
+        target = texture
+        return texture
     }
 
     /// Matches the prelude's SKUniforms: 56 bytes.
