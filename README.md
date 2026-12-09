@@ -9,7 +9,9 @@ where they run (`MTLDevice.makeLibrary(source:)`), so a player needs no Xcode.
   `sk_fragment`, the picture in texture 0, `SKUniforms` (sizes, eight parameters, frame, time) in
   fragment buffer 4.
 - **The catalogue**: each effect's header names it in English and French, credits it and lists its
-  parameters (`// @param id low high default | Name | Nom`).
+  parameters (`// @param id low high default | Name | Nom`). `EffectCatalog.all` leaves out an effect
+  that doesn't load and lists it in `EffectCatalog.failures`; `EffectCatalog.loadAll()` throws a
+  `LoadError` naming the file instead, and `loadAll(from:)` / `loadEach(from:)` read another folder.
 - **EffectRenderer**: draws a picture through an effect off screen, for previews in settings and tests.
 - **TestPicture**: a made-up pixel-art scene to preview on, so a preview never needs a game's art.
 

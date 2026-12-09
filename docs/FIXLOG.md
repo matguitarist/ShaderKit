@@ -1,5 +1,12 @@
 # Fix log
 
+## 2026-12-09 A broken effect vanished from the picker without a word
+
+Symptom: an effect file with a bad header was missing from EffectCatalog.all, with nothing in a test or a log to say why.
+Cause: EffectCatalog.all read each file with try? and compactMap, so every error became a silent nil.
+Fix: EffectCatalog.loadEach(from:) keeps the failures (EffectCatalog.failures); loadAll() throws a LoadError naming the file; the test everyBundledEffectParses checks every bundled file loads.
+Rule: Don't turn a loader's errors into nil with try? when what's loaded ships with the code; keep the error somewhere a test can see it.
+
 ## 2026-12-09 An effect with an empty @name line crashed the app
 
 Symptom: Effect(id:source:) on a header with `// @name` and nothing after it stopped with "Fatal error: Index out of range".

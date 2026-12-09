@@ -23,6 +23,29 @@ struct CatalogTests {
         }
     }
 
+    @Test func everyBundledEffectParses() throws {
+        let files = try FileManager.default.contentsOfDirectory(at: EffectCatalog.folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
+        let loaded = try EffectCatalog.loadAll()
+        #expect(loaded.count == files.count)
+        #expect(loaded == EffectCatalog.all)
+        #expect(EffectCatalog.failures.isEmpty, "\(EffectCatalog.failures)")
+    }
+
+    @Test func aBrokenEffectIsReportedNotDroppedSilently() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ShaderKitTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("// @name Good\n// @summary s\n".utf8).write(to: folder.appending(path: "good.metal"))
+        try Data("// @summary no name\n".utf8).write(to: folder.appending(path: "broken.metal"))
+        #expect(throws: EffectCatalog.LoadError(file: "broken.metal", message: Effect.ParseError.missing("name").description)) {
+            try EffectCatalog.loadAll(from: folder)
+        }
+        let (effects, failures) = EffectCatalog.loadEach(from: folder)
+        #expect(effects.map(\.id) == ["good"])
+        #expect(failures.map(\.file) == ["broken.metal"])
+    }
+
     @Test func valuesAreClampedAndOrdered() throws {
         let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
         #expect(effect.values(["brightness": 9, "grid": 0.25]) == [0.25, 0.35, 1.6])

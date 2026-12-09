@@ -141,18 +141,65 @@ public enum EffectCatalog {
     /// The contract every effect's source follows; hosts compile it in front of the effect.
     public static let prelude: String = (try? String(contentsOf: folder.appending(path: "Prelude.metal"), encoding: .utf8)) ?? ""
 
-    /// In the order a picker shows them.
-    public static let all: [Effect] = {
+    /// An effect file that couldn't be read or whose header doesn't parse.
+    public struct LoadError: Error, Equatable, CustomStringConvertible {
+        /// The file's name ("crt-tv.metal").
+        public let file: String
+        public let message: String
+
+        public init(file: String, message: String) {
+            self.file = file
+            self.message = message
+        }
+
+        public var description: String { "\(file): \(message)" }
+    }
+
+    /// In the order a picker shows them. An effect that doesn't load is left out and listed in
+    /// `failures`; `loadAll()` throws instead.
+    public static var all: [Effect] { bundled.effects }
+
+    /// The bundled effects `all` left out, with why; empty when every one loads.
+    public static var failures: [LoadError] { bundled.failures }
+
+    /// Every bundled effect in picker order, throwing on the first that doesn't load.
+    public static func loadAll() throws -> [Effect] { try loadAll(from: folder) }
+
+    /// Every effect in `folder` (its `.metal` files but the prelude), throwing on the first that doesn't load.
+    public static func loadAll(from folder: URL) throws -> [Effect] {
+        let (effects, failures) = loadEach(from: folder)
+        if let failure = failures.first { throw failure }
+        return effects
+    }
+
+    /// The effects in `folder` that load, in picker order, and the files that don't.
+    public static func loadEach(from folder: URL) -> (effects: [Effect], failures: [LoadError]) {
         let order = ["lcd-grid", "crt-arcade", "crt-tv", "rounded-pixels"]
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let effects = files
-            .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
-            .compactMap { url -> Effect? in
-                guard let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-                return try? Effect(id: url.deletingPathExtension().lastPathComponent, source: source)
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch {
+            return ([], [LoadError(file: folder.lastPathComponent, message: error.localizedDescription)])
+        }
+        var effects: [Effect] = []
+        var failures: [LoadError] = []
+        for url in files {
+            do {
+                let source = try String(contentsOf: url, encoding: .utf8)
+                effects.append(try Effect(id: url.deletingPathExtension().lastPathComponent, source: source))
+            } catch let error as Effect.ParseError {
+                failures.append(LoadError(file: url.lastPathComponent, message: error.description))
+            } catch {
+                failures.append(LoadError(file: url.lastPathComponent, message: error.localizedDescription))
             }
-        return effects.sorted { (order.firstIndex(of: $0.id) ?? order.count, $0.id) < (order.firstIndex(of: $1.id) ?? order.count, $1.id) }
-    }()
+        }
+        effects.sort { (order.firstIndex(of: $0.id) ?? order.count, $0.id) < (order.firstIndex(of: $1.id) ?? order.count, $1.id) }
+        return (effects, failures)
+    }
+
+    private static let bundled = loadEach(from: folder)
 
     public static func effect(id: String) -> Effect? { all.first { $0.id == id } }
 
