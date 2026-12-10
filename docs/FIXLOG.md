@@ -1,5 +1,12 @@
 # Fix log
 
+## 2026-12-09 everyStringHasFrench failed on CI only: no fr.lproj in the ShaderKitUI bundle
+
+Symptom: swift test passed here and failed on GitHub CI (run 48428509404) at ShaderKitUITests.swift:27: bundle.path(forResource: "fr", ofType: "lproj") was nil.
+Cause: the macos-26 runner's default toolchain (Swift 6.3.3) builds with SwiftPM's native build system, which copies Localizable.xcstrings into the bundle as it is ("Copying Localizable.xcstrings"); Swift 6.4 here (swiftbuild, Xcode 27.2) and Xcode compile it into fr.lproj. Apps built here or in Xcode get their French; only the test's way of looking differed.
+Fix: the test reads Sources/ShaderKitUI/Resources/Localizable.xcstrings and checks every Text/String(localized:) key with bundle: .module has a French value, as LauncherKit, AchievementsKit and LogKit do.
+Rule: Check a string catalog's translations by reading the .xcstrings, not the built bundle; what lands in the bundle depends on the toolchain.
+
 ## 2026-12-09 A @param line written with tabs made the effect fail to load
 
 Symptom: an effect whose header said `//\t@param\tgrid\t0\t1\t0.5 | Grid` was left out with "Can't read the parameter line", and `//\t@name` was not seen at all.

@@ -22,13 +22,28 @@ struct EffectValuesTests {
         #expect(EffectValues.values(for: crt, in: values)["scanlines"] == 0.2)
     }
 
+    // Reads the catalog itself, as the other kits do: a SwiftPM without the new build system (Swift 6.3 on
+    // the CI runner) copies the .xcstrings into the bundle as it is, with no fr.lproj to look in.
     @Test func everyStringHasFrench() throws {
-        let bundle = ShaderKitUIBundle.bundle
-        let fr = try #require(bundle.path(forResource: "fr", ofType: "lproj").flatMap(Bundle.init(path:)))
-        for key in ["Effect", "None", "Restore Defaults", "Preview of the effect", "This device can't draw the preview."] {
-            let french = fr.localizedString(forKey: key, value: nil, table: nil)
-            #expect(french != key, "\(key)")
+        let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "Sources/ShaderKitUI")
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: sources.appending(path: "Resources/Localizable.xcstrings"))) as? [String: Any]
+        let strings = try #require(catalog?["strings"] as? [String: [String: Any]])
+        let pattern = try Regex(#"(?:Text|String)\((?:localized: )?"((?:[^"\\]|\\.)*)",\s*bundle: \.module"#)
+        var missing: [String] = []
+        var seen = 0
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            let text = try String(contentsOf: sources.appending(path: name), encoding: .utf8)
+            for match in text.matches(of: pattern) {
+                let key = try #require(match.output[1].substring).replacing("\\'", with: "'")
+                seen += 1
+                let french = (strings[String(key)]?["localizations"] as? [String: Any])?["fr"] as? [String: Any]
+                let value = (french?["stringUnit"] as? [String: Any])?["value"] as? String ?? ""
+                if value.isEmpty || value == String(key) { missing.append("\(name): \(key)") }
+            }
         }
+        #expect(seen >= 5, "found only \(seen) strings: the pattern no longer matches")
+        #expect(missing.isEmpty, "no French for: \(missing)")
     }
 
     @MainActor @Test func theViewsBuild() throws {
