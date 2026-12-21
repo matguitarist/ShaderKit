@@ -30,9 +30,7 @@ fragment float4 sk_fragment(SKVertex in [[stage_in]], texture2d<float> source [[
     const float3 row0 = tv_row(source, in.uv.x, (base + 0.5) * px.y, radius, bleed, px);
     const float3 row1 = tv_row(source, in.uv.x, (base + 1.5) * px.y, radius, bleed, px);
     const float strength = u.params[0];
-    const float w0 = sk_beam(f, row0, strength), w1 = sk_beam(1.0 - f, row1, strength);
-    const float3 lit = row0 * w0 + row1 * w1;
-    float3 c = mix(lit / max(w0 + w1, 1e-4), lit, strength);
+    float3 c = sk_scanlines(row0, row1, f, strength);
 
     float3 slot = float3(0.7);
     slot[(uint(in.position.x) + (uint(in.position.y) / 3u) % 2u) % 3u] = 1.3;

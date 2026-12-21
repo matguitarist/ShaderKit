@@ -1,5 +1,26 @@
 # Fix log
 
+## 2026-12-21 Handheld LCD tinted the picture
+
+Symptom: at 4×, a blue sky came out teal; flat grey averaged 0.76 red, 1.07 green and 0.86 blue.
+Cause: each stripe was switched on or off at the screen pixel's centre, so at scales that aren't multiples of 3 the colours got unequal shares, and the dark gap always fell on red. Bright colours lost more: their lit stripe passed white and was cut.
+Fix: gap and stripes are measured by the part of the screen pixel they cover, the stripes share what the gap leaves, and a stripe is only as strong as its colour has room for below white.
+Rule: Test a mask's average colour at several scales, on mid grey and on a bright colour; a look at total brightness misses a tint.
+
+## 2026-12-21 The CRT effects brightened the picture
+
+Symptom: mid grey came out 1.5× as bright through Arcade CRT and 1.28× through Living room TV, so light skies washed out.
+Cause: the two scanline beams added up to more than 1 and nothing divided by their sum over a line; Arcade CRT's default brightness of 1.25 came on top.
+Fix: sk_scanlines in the prelude (shared by both) divides by the beam's energy; Arcade CRT's default brightness is 1.1.
+Rule: Normalize a filter's weights to 1 before adding a brightness control.
+
+## 2026-12-21 Preview fixes: two on screen, a new size, Restore Defaults
+
+Symptom: none reported. Two previews on screen could cancel each other's request, a preview kept its old picture when its size changed, and Restore Defaults stayed on after a slider went back to its default.
+Cause: one "newest request" counter for every preview; the size wasn't in the task's id; isDefault looked for missing keys, not equal values.
+Fix: render(preview:) counts requests per preview, the size and scale are in PreviewKey, and isDefault compares to the slider's two decimals.
+Rule: "Latest wins" needs a key for whose latest it is.
+
 ## 2026-12-09 everyStringHasFrench failed on CI only: no fr.lproj in the ShaderKitUI bundle
 
 Symptom: swift test passed here and failed on GitHub CI (run 48428509404) at ShaderKitUITests.swift:27: bundle.path(forResource: "fr", ofType: "lproj") was nil.

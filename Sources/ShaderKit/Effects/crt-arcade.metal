@@ -5,7 +5,7 @@
 // @param mask 0 1 0.35 | Aperture grille | Grille d’ouverture
 // @param curvature 0 0.2 0.04 | Curvature | Courbure
 // @param sharpness 0 1 0.6 | Sharpness | Netteté
-// @param brightness 1 2 1.25 | Brightness | Luminosité
+// @param brightness 1 2 1.1 | Brightness | Luminosité
 
 fragment float4 sk_fragment(SKVertex in [[stage_in]], texture2d<float> source [[texture(0)]],
                             constant SKUniforms& u [[buffer(4)]]) {
@@ -30,9 +30,7 @@ fragment float4 sk_fragment(SKVertex in [[stage_in]], texture2d<float> source [[
     const float3 row1 = mix(sk_to_linear(sk_pixel(source, base + float2(0, 1))),
                             sk_to_linear(sk_pixel(source, base + float2(1, 1))), fx);
     const float strength = u.params[0];
-    const float w0 = sk_beam(f.y, row0, strength), w1 = sk_beam(1.0 - f.y, row1, strength);
-    const float3 lit = row0 * w0 + row1 * w1;
-    float3 c = mix(lit / max(w0 + w1, 1e-4), lit, strength);
+    float3 c = sk_scanlines(row0, row1, f.y, strength);
 
     float3 grille = float3(0.6);
     grille[uint(in.position.x) % 3u] = 1.4;

@@ -210,6 +210,53 @@ struct RendererTests {
         #expect(images.contains { $0 != nil })
     }
 
+    /// Grey stays grey and about as bright, at every scale a window is likely to have.
+    @Test(arguments: EffectCatalog.all, [2.0, 3, 3.5, 4, 5, 6, 7, 8])
+    func greyKeepsItsColourAndBrightness(effect: Effect, scale: Double) throws {
+        let grey = try EffectRenderer.image([UInt8](repeating: 128, count: 24 * 24 * 4), width: 24, height: 24)
+        let side = Int(24 * scale)
+        let out = try EffectRenderer.rgba(EffectRenderer().render(effect, values: effect.values(), picture: grey, width: side, height: side)).0
+        func linear(_ byte: UInt8) -> Double { pow(Double(byte) / 255, 2.2) }
+        // Whole cells in the middle, away from dark corners and curved borders.
+        let middle = Int(6 * scale)..<Int(18 * scale)
+        var sums = [0.0, 0.0, 0.0]
+        for y in middle { for x in middle { for c in 0..<3 { sums[c] += linear(out[(y * side + x) * 4 + c]) } } }
+        let means = sums.map { $0 / Double(middle.count * middle.count) / linear(128) }
+        let low = try #require(means.min()), high = try #require(means.max())
+        #expect(high - low < 0.03, "\(effect.id) at \(scale)x tints grey: \(means)")
+        #expect(low > 0.7 && high < 1.15, "\(effect.id) at \(scale)x changes the brightness: \(means)")
+    }
+
+    /// The scene's light sky blue keeps its hue: a stripe that passed white took more blue than red.
+    @Test(arguments: [3.0, 4, 5, 6, 8])
+    func handheldLCDKeepsABrightColour(scale: Double) throws {
+        let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        let colour: [UInt8] = [150, 190, 235, 255]
+        let picture = try EffectRenderer.image([UInt8]((0..<576).flatMap { _ in colour }), width: 24, height: 24)
+        let side = Int(24 * scale)
+        let out = try EffectRenderer.rgba(EffectRenderer().render(effect, values: effect.values(), picture: picture, width: side, height: side)).0
+        func linear(_ byte: UInt8) -> Double { pow(Double(byte) / 255, 2.2) }
+        var ratios: [Double] = []
+        for c in 0..<3 {
+            var sum = 0.0
+            for i in 0..<(side * side) { sum += linear(out[i * 4 + c]) }
+            ratios.append(sum / Double(side * side) / linear(colour[c]))
+        }
+        let low = try #require(ratios.min()), high = try #require(ratios.max())
+        #expect(high / low < 1.06, "\(scale)x: \(ratios)")
+    }
+
+    @Test func twoPreviewsDontOvertakeEachOther() async throws {
+        let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        let previews = try EffectPreviewRenderer()
+        let picture = TestPicture.scene()
+        let a = UUID(), b = UUID()
+        let old = previews.takeTicket(for: a), first = previews.takeTicket(for: a), second = previews.takeTicket(for: b)
+        #expect(try await previews.draw(ticket: first, preview: a, effect, values: effect.values(), picture: picture, width: 8, height: 8) != nil)
+        #expect(try await previews.draw(ticket: second, preview: b, effect, values: effect.values(), picture: picture, width: 8, height: 8) != nil)
+        #expect(try await previews.draw(ticket: old, preview: a, effect, values: effect.values(), picture: picture, width: 8, height: 8) == nil)
+    }
+
     /// SHADERKIT_SHEET=<folder> swift test writes each effect's preview as a PNG, to look at.
     @Test func writeSheetWhenAsked() throws {
         guard let folder = ProcessInfo.processInfo.environment["SHADERKIT_SHEET"] else { return }

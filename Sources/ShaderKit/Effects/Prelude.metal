@@ -44,3 +44,17 @@ static inline float sk_beam(float d, float3 color, float strength) {
     const float width = mix(1.2, mix(0.24, 0.5, sqrt(sk_luma(color))), strength);
     return exp(-(d * d) / (2.0 * width * width));
 }
+
+// What a line's beam adds up to over the two lines around a point (tanh stands in for erf), so
+// dividing by it keeps the picture as bright as it was.
+static inline float sk_beam_energy(float3 color, float strength) {
+    const float width = mix(1.2, mix(0.24, 0.5, sqrt(sk_luma(color))), strength);
+    return 2.5066 * width * tanh(0.8505 / width);
+}
+
+// The light between two lines, f (0 to 1) of the way from row0 to row1, in linear colour.
+static inline float3 sk_scanlines(float3 row0, float3 row1, float f, float strength) {
+    const float w0 = sk_beam(f, row0, strength), w1 = sk_beam(1.0 - f, row1, strength);
+    const float3 lit = row0 * w0 / sk_beam_energy(row0, strength) + row1 * w1 / sk_beam_energy(row1, strength);
+    return mix((row0 * w0 + row1 * w1) / max(w0 + w1, 1e-4), lit, strength);
+}

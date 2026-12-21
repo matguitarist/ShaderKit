@@ -24,9 +24,10 @@ public enum EffectValues {
         for p in effect.parameters { values[key(p, of: effect)] = nil }
     }
 
-    /// Whether every value of the effect is its default (nothing to restore).
+    /// Whether every value of the effect shows as its default, to the slider's two decimals (nothing to restore).
     public static func isDefault(_ effect: Effect, in values: [String: Float]) -> Bool {
-        effect.parameters.allSatisfy { values[key($0, of: effect)] == nil }
+        let current = Self.values(for: effect, in: values)
+        return effect.parameters.allSatisfy { abs((current[$0.id] ?? $0.defaultValue) - $0.defaultValue) < 0.005 }
     }
 }
 
@@ -172,6 +173,8 @@ public struct EffectPreview: View {
     private let style: EffectSettingsStyle
     @State private var image: CGImage?
     @State private var failure: String?
+    /// Keeps another preview on screen from overtaking this one's requests.
+    @State private var id = UUID()
 
     private static let renderer = Result { try EffectPreviewRenderer() }
     private static let scene = TestPicture.scene()
@@ -206,12 +209,14 @@ public struct EffectPreview: View {
             .accessibilityLabel(Text("Preview of the effect", bundle: .module))
             Spacer()
         }
-        .task(id: PreviewKey(effect: effect, values: values)) { await render() }
+        .task(id: PreviewKey(effect: effect, values: values, size: style.previewSize, scale: style.previewScale)) { await render() }
     }
 
-    private struct PreviewKey: Hashable {
+    struct PreviewKey: Hashable {
         let effect: Effect
         let values: [String: Float]
+        let size: CGSize
+        let scale: CGFloat
     }
 
     private func render() async {
@@ -223,7 +228,7 @@ public struct EffectPreview: View {
         do {
             // nil: a newer value came in; its own task shows it.
             guard let drawn = try await renderer.render(effect, values: effect.values(values), picture: Self.scene,
-                                                        width: width, height: height) else { return }
+                                                        width: width, height: height, preview: id) else { return }
             image = drawn
             failure = nil
         } catch {

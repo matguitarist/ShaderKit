@@ -22,6 +22,23 @@ struct EffectValuesTests {
         #expect(EffectValues.values(for: crt, in: values)["scanlines"] == 0.2)
     }
 
+    @Test func aSliderBackAtItsDefaultLeavesNothingToRestore() throws {
+        let lcd = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        let grid = try #require(lcd.parameters.first { $0.id == "grid" })
+        var values: [String: Float] = [:]
+        EffectValues.set(grid.defaultValue + 0.1, for: grid, of: lcd, in: &values)
+        #expect(!EffectValues.isDefault(lcd, in: values))
+        EffectValues.set(grid.defaultValue + 0.002, for: grid, of: lcd, in: &values)   // shows as the default
+        #expect(EffectValues.isDefault(lcd, in: values))
+    }
+
+    @Test func aPreviewAtAnotherSizeIsDrawnAgain() throws {
+        let lcd = try #require(EffectCatalog.effect(id: "lcd-grid"))
+        let key = EffectPreview.PreviewKey(effect: lcd, values: [:], size: CGSize(width: 360, height: 240), scale: 2)
+        #expect(key != .init(effect: lcd, values: [:], size: CGSize(width: 480, height: 320), scale: 2))
+        #expect(key != .init(effect: lcd, values: [:], size: CGSize(width: 360, height: 240), scale: 1))
+    }
+
     // Reads the catalog itself, as the other kits do: a SwiftPM without the new build system (Swift 6.3 on
     // the CI runner) copies the .xcstrings into the bundle as it is, with no fr.lproj to look in.
     @Test func everyStringHasFrench() throws {
