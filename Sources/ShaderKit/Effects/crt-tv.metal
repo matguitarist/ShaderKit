@@ -1,9 +1,9 @@
 // @name Living room TV | Téléviseur du salon
-// @summary A soft picture with gentle scanlines, a little colour bleed and dark corners, like a TV from the time. | Une image douce avec des lignes discrètes, un peu de bavure de couleur et des coins sombres, comme un téléviseur de l’époque.
+// @summary A soft picture with gentle scanlines, a little color bleed and dark corners, like a TV from the time. | Une image douce avec des lignes discrètes, un peu de bavure de couleur et des coins sombres, comme un téléviseur de l’époque.
 // @credit Written for ShaderKit (MIT)
 // @param scanlines 0 1 0.35 | Scanlines | Lignes de balayage
 // @param blur 0 1 0.6 | Softness | Douceur
-// @param bleed 0 1 0.4 | Colour bleed | Bavure de couleur
+// @param bleed 0 1 0.4 | Color bleed | Bavure de couleur
 // @param mask 0 1 0.2 | Shadow mask | Masque
 // @param vignette 0 1 0.35 | Dark corners | Coins sombres
 

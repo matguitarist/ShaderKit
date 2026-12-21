@@ -7,7 +7,7 @@ import Testing
 
 struct CatalogTests {
     @Test func catalogHasEveryEffectInOrder() {
-        #expect(EffectCatalog.all.map(\.id) == ["lcd-grid", "crt-arcade", "crt-tv", "rounded-pixels"])
+        #expect(EffectCatalog.all.map(\.id) == ["lcd-grid", "handheld-colors", "crt-arcade", "crt-tv", "rounded-pixels"])
         #expect(EffectCatalog.prelude.contains("struct SKUniforms"))
     }
 
@@ -244,6 +244,23 @@ struct RendererTests {
         }
         let low = try #require(ratios.min()), high = try #require(ratios.max())
         #expect(high / low < 1.06, "\(scale)x: \(ratios)")
+    }
+
+    @Test func handheldColorsMuteWithoutTouchingBlackAndWhite() throws {
+        let effect = try #require(EffectCatalog.effect(id: "handheld-colors"))
+        let renderer = try EffectRenderer()
+        func drawn(_ colour: [UInt8], _ chosen: [String: Float]) throws -> [UInt8] {
+            let picture = try EffectRenderer.image([UInt8]((0..<16).flatMap { _ in colour + [255] }), width: 4, height: 4)
+            let out = try EffectRenderer.rgba(renderer.render(effect, values: effect.values(chosen), picture: picture, width: 16, height: 16)).0
+            return Array(out[((2 * 16 + 2) * 4)..<((2 * 16 + 2) * 4 + 3)])   // inside a pixel, off the grid
+        }
+        #expect(try drawn([255, 255, 255], [:]).allSatisfy { $0 >= 254 })
+        #expect(try drawn([0, 0, 0], [:]) == [0, 0, 0])
+        let red = try drawn([255, 0, 0], ["muting": 1])
+        #expect(red[0] < 240 && red[1] > 40 && red[2] > 40)
+        // Everything at 0 is the picture as it was.
+        let plain = try drawn([200, 90, 40], ["muting": 0, "darkness": 0, "grid": 0])
+        #expect(zip(plain, [200, 90, 40]).allSatisfy { abs(Int($0) - $1) <= 1 })
     }
 
     @Test func twoPreviewsDontOvertakeEachOther() async throws {

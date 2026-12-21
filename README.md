@@ -3,7 +3,8 @@
 Our own picture effects for apps that draw with Metal, written in Metal Shading Language and compiled
 where they run (`MTLDevice.makeLibrary(source:)`), so a player needs no Xcode.
 
-- **Effects**: Handheld LCD (pixel grid and colour stripes), Arcade CRT (scanlines, aperture grille,
+- **Effects**: Handheld LCD (pixel grid and color stripes), Handheld colors (a Game Boy Advance screen's
+  muted colors, with a light grid), Arcade CRT (scanlines, aperture grille,
   curvature), Living room TV (soft picture, colour bleed, dark corners), Rounded pixels (the Scale2x rule).
 - **The contract** (`Effects/Prelude.metal`): the host draws a rectangle with `sk_vertex` and the effect's
   `sk_fragment`, the picture in texture 0, `SKUniforms` (sizes, eight parameters, frame, time) in

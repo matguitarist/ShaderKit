@@ -39,6 +39,22 @@ static inline float3 sk_to_linear(float3 c) { return pow(saturate(c), float3(2.2
 static inline float3 sk_to_display(float3 c) { return pow(saturate(c), float3(1.0 / 2.2)); }
 static inline float sk_luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
+// How much of the stretch from a to b lies between low and high of a cell, cells repeating every 1.
+static inline float3 sk_covered(float a, float b, float3 low, float3 high) {
+    const float3 upToA = floor(a) * (high - low) + clamp(fract(a), low, high) - low;
+    const float3 upToB = floor(b) * (high - low) + clamp(fract(b), low, high) - low;
+    return (upToB - upToA) / (b - a);
+}
+
+// How much of this screen pixel is the gap at the top (y) and left (x) of the picture's pixels: one
+// screen pixel wide, faded out below 2x. pos is in picture pixels, scale in screen pixels for each.
+static inline float2 sk_gap(float2 pos, float2 scale) {
+    const float2 gap = 1.0 / max(scale, float2(1.0));
+    const float2 from = pos - 0.5 / scale, to = pos + 0.5 / scale;
+    return float2(sk_covered(from.x, to.x, float3(0.0), float3(gap.x)).x,
+                  sk_covered(from.y, to.y, float3(0.0), float3(gap.y)).x) * saturate(min(scale.x, scale.y) - 1.0);
+}
+
 // A scanline's beam: brighter lines are wider. d is the distance from the line's centre in lines.
 static inline float sk_beam(float d, float3 color, float strength) {
     const float width = mix(1.2, mix(0.24, 0.5, sqrt(sk_luma(color))), strength);

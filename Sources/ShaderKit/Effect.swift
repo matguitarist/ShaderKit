@@ -196,7 +196,7 @@ public enum EffectCatalog {
 
     /// The effects in `folder` that load, in picker order, and the files that don't.
     public static func loadEach(from folder: URL) -> (effects: [Effect], failures: [LoadError]) {
-        let order = ["lcd-grid", "crt-arcade", "crt-tv", "rounded-pixels"]
+        let order = ["lcd-grid", "handheld-colors", "crt-arcade", "crt-tv", "rounded-pixels"]
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

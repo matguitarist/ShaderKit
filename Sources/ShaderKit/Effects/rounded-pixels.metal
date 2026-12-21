@@ -1,7 +1,7 @@
 // @name Rounded pixels | Pixels arrondis
 // @summary Rounds the corners of diagonal edges without blurring, with the Scale2x rule. | Arrondit les coins des bords en diagonale sans flou, avec la règle Scale2x.
 // @credit Written for ShaderKit (MIT), after the Scale2x/EPX rule (public domain)
-// @param tolerance 0 0.3 0.05 | Colour tolerance | Tolérance de couleur
+// @param tolerance 0 0.3 0.05 | Color tolerance | Tolérance de couleur
 
 static bool same(float3 a, float3 b, float tolerance) { return distance(a, b) <= tolerance; }
 
