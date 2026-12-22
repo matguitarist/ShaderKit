@@ -25,7 +25,8 @@ struct CatalogTests {
     }
 
     @Test func everyBundledEffectParses() throws {
-        let files = try FileManager.default.contentsOfDirectory(at: EffectCatalog.folder, includingPropertiesForKeys: nil)
+        let folder = try #require(EffectCatalog.folder)
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
         let loaded = try EffectCatalog.loadAll()
         #expect(loaded.count == files.count)
@@ -93,6 +94,89 @@ struct CatalogTests {
         #expect(text.resolved(in: .main) == text.resolved(preferring: Bundle.main.preferredLocalizations))
         #expect(text.inAppLanguage == text.resolved(in: .main))
         #expect(text.resolved(for: Locale(identifier: "fr_FR")) == "Grille")
+        #expect(text.inLanguage(Locale(identifier: "fr")) == "Grille")
+        #expect(text.inLanguage(Locale(identifier: "en")) == "Grid")
+        #expect(EffectText(english: "Grid").inLanguage(Locale(identifier: "fr")) == "Grid")
+    }
+
+    @Test func crlfHeaderParsesCleanlyWithoutCarriageReturns() throws {
+        let source = [
+            "// @name Windows CRT | Écran cathodique",
+            "// @summary Soft lines. | Lignes douces.",
+            "// @credit ShaderKit (MIT)",
+            "// @param gain -1.5 1.5 0.25 | Gain | Niveau",
+            "fragment float4 sk_fragment(SKVertex in [[stage_in]]) { return float4(1.0); }",
+            ""
+        ].joined(separator: "\r\n")
+        let effect = try Effect(id: "win-crt", source: source)
+        #expect(effect.name == EffectText(english: "Windows CRT", french: "Écran cathodique"))
+        #expect(effect.summary == EffectText(english: "Soft lines.", french: "Lignes douces."))
+        #expect(effect.credit == "ShaderKit (MIT)")
+        #expect(!effect.credit.contains("\r"))
+        #expect(effect.parameters.count == 1)
+        let param = try #require(effect.parameters.first)
+        #expect(param.id == "gain")
+        #expect(param.range == -1.5...1.5)
+        #expect(param.defaultValue == 0.25)
+        #expect(param.name == EffectText(english: "Gain", french: "Niveau"))
+        #expect(!(param.name.french?.contains("\r") ?? false))
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ShaderKitCRLF-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(source.utf8).write(to: folder.appending(path: "win-crt.metal"))
+        let (loaded, failures) = EffectCatalog.loadEach(from: folder)
+        #expect(failures.isEmpty)
+        #expect(loaded == [effect])
+    }
+
+    @Test func nonFiniteParametersAreRejected() {
+        let cases = [
+            "// @param a nan 1 0.5 | A",
+            "// @param a 0 nan 0.5 | A",
+            "// @param a 0 1 nan | A",
+            "// @param a -inf 1 0 | A",
+            "// @param a 0 inf 0.5 | A",
+            "// @param a -inf inf 0 | A",
+            "// @param a 0 1 0.5 |   ",
+        ]
+        for line in cases {
+            #expect(throws: Effect.ParseError.badParameter(line.trimmingCharacters(in: .whitespacesAndNewlines))) {
+                try Effect(id: "x", source: "// @name N\n// @summary S\n\(line)\n")
+            }
+        }
+    }
+
+    @Test func customShaderFolderMergesWithBuiltInEffects() throws {
+        let missingFolder = FileManager.default.temporaryDirectory.appending(path: "ShaderKitMissing-\(UUID().uuidString)")
+        let missingResult = EffectCatalog.loadMerged(including: missingFolder)
+        #expect(missingResult.effects == EffectCatalog.all)
+        #expect(missingResult.failures.isEmpty)
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ShaderKitCustom-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("// @name Custom LCD | LCD perso\r\n// @summary Override. | Remplacement.\r\n".utf8)
+            .write(to: folder.appending(path: "lcd-grid.metal"))
+        try Data("// @name Sepia | Sépia\r\n// @summary Warm tone. | Teinte chaude.\r\n".utf8)
+            .write(to: folder.appending(path: "sepia.metal"))
+        try Data("// @name Amber | Ambre\n// @summary Retro monitor. | Moniteur rétro.\n".utf8)
+            .write(to: folder.appending(path: "amber.metal"))
+
+        let merged = EffectCatalog.loadMerged(including: folder)
+        #expect(merged.failures.isEmpty)
+        #expect(merged.effects.map(\.id) == ["lcd-grid", "handheld-colors", "crt-arcade", "crt-tv", "rounded-pixels", "amber", "sepia"])
+        #expect(merged.effects.first?.name.english == "Custom LCD")
+        #expect(merged.effects.first?.name.french == "LCD perso")
+    }
+
+    @Test func testPictureHandlesTinyAndInvalidDimensionsSafely() {
+        let oneByOne = TestPicture.scene(width: 1, height: 1)
+        #expect(oneByOne.width == 1 && oneByOne.height == 1)
+        let twoByTwo = TestPicture.scene(width: 2, height: 2)
+        #expect(twoByTwo.width == 2 && twoByTwo.height == 2)
+        let clampedZero = TestPicture.scene(width: 0, height: -4)
+        #expect(clampedZero.width == 1 && clampedZero.height == 1)
     }
 
     @Test func programIsPreludeThenEffect() throws {
@@ -111,6 +195,61 @@ struct RendererContractTests {
         let text = EffectRenderer.Failure.noMetal.description
         #expect(!text.contains("Mac"))
         #expect(text.contains("Metal"))
+    }
+
+    @Test func failureDescriptionsLocalizeInEnglishAndFrench() {
+        let en = Locale(identifier: "en")
+        let fr = Locale(identifier: "fr")
+        #expect(EffectRenderer.Failure.noMetal.localizedDescription(for: en) == "This device has no Metal GPU.")
+        let frNoMetal = EffectRenderer.Failure.noMetal.localizedDescription(for: fr)
+        #expect(frNoMetal.contains("Metal") && !frNoMetal.contains("Mac") && frNoMetal != EffectRenderer.Failure.noMetal.description)
+
+        let compile = EffectRenderer.Failure.compile(effect: "crt-tv", message: "syntax error")
+        #expect(compile.localizedDescription(for: en) == "The effect crt-tv doesn't compile: syntax error")
+        #expect(compile.localizedDescription(for: fr) == "L’effet crt-tv ne se compile pas : syntax error")
+
+        let render = EffectRenderer.Failure.render("no size")
+        #expect(render.localizedDescription(for: en) == "The effect couldn't draw: no size")
+        #expect(render.localizedDescription(for: fr) == "Impossible d’afficher l’effet : no size")
+    }
+
+    @Test func dimensionValidationRejectsZeroHugeAndOverflowingSizes() throws {
+        let valid = try EffectRenderer.validateDimensions(width: 240, height: 160)
+        #expect(valid.bytesPerRow == 960 && valid.byteCount == 153_600)
+
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.validateDimensions(width: 0, height: 10)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.validateDimensions(width: 10, height: -1)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.validateDimensions(width: EffectRenderer.maxTextureDimension + 1, height: 16)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.validateDimensions(width: Int.max, height: Int.max, maxDimension: .max)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.validateDimensions(width: Int.max / 2, height: 4, maxDimension: .max)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try EffectRenderer.image(Data(count: 4), width: 10, height: 10)
+        }
+    }
+
+    @Test func pipelineLRUCacheEvictsLeastRecentlyUsed() {
+        var cache = EffectRenderer.LRUCache<String, Int>(capacity: 3)
+        cache.set("a", value: 1)
+        cache.set("b", value: 2)
+        cache.set("c", value: 3)
+        #expect(cache.count == 3)
+        #expect(cache.get("a") == 1)  // "a" becomes most recently used; "b" is now LRU
+        cache.set("d", value: 4)
+        #expect(cache.count == 3)
+        #expect(cache.get("b") == nil)
+        #expect(cache.get("a") == 1)
+        #expect(cache.get("c") == 3)
+        #expect(cache.get("d") == 4)
     }
 
     @Test func uniformsMatchThePrelude() {
@@ -272,6 +411,32 @@ struct RendererTests {
         #expect(try await previews.draw(ticket: first, preview: a, effect, values: effect.values(), picture: picture, width: 8, height: 8) != nil)
         #expect(try await previews.draw(ticket: second, preview: b, effect, values: effect.values(), picture: picture, width: 8, height: 8) != nil)
         #expect(try await previews.draw(ticket: old, preview: a, effect, values: effect.values(), picture: picture, width: 8, height: 8) == nil)
+    }
+
+    @Test func hugeOrZeroDimensionsThrowInsteadOfCrashing() throws {
+        let effect = try #require(EffectCatalog.effect(id: "rounded-pixels"))
+        let renderer = try EffectRenderer()
+        let picture = TestPicture.scene(width: 4, height: 4)
+        #expect(throws: EffectRenderer.Failure.self) {
+            try renderer.render(effect, values: effect.values(), picture: picture, width: 0, height: 4)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try renderer.render(effect, values: effect.values(), picture: picture,
+                                width: EffectRenderer.maxTextureDimension + 1, height: 4)
+        }
+        #expect(throws: EffectRenderer.Failure.self) {
+            try renderer.render(effect, values: effect.values(), picture: picture, width: Int.max, height: Int.max)
+        }
+    }
+
+    @Test func customPreviewImageRendersThroughEffect() async throws {
+        let effect = try #require(EffectCatalog.effect(id: "crt-tv"))
+        let previews = try EffectPreviewRenderer()
+        let custom = try EffectRenderer.image([UInt8](repeating: 200, count: 16 * 16 * 4), width: 16, height: 16)
+        let out = try await previews.render(effect, values: effect.values(["blur": 0, "bleed": 0]),
+                                            picture: custom, width: 64, height: 64)
+        let image = try #require(out)
+        #expect(image.width == 64 && image.height == 64)
     }
 
     /// SHADERKIT_SHEET=<folder> swift test writes each effect's preview as a PNG, to look at.

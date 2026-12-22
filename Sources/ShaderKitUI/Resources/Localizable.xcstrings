@@ -22,12 +22,22 @@
         }
       }
     },
-    "Restore Defaults": {
+    "Original picture": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rétablir les valeurs par défaut"
+            "value": "Image d’origine"
+          }
+        }
+      }
+    },
+    "Press and hold to compare with the original picture.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenez appuyé pour comparer avec l’image d’origine."
           }
         }
       }
@@ -42,12 +52,72 @@
         }
       }
     },
+    "Restore Defaults": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir les valeurs par défaut"
+          }
+        }
+      }
+    },
+    "Show Effect": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’effet"
+          }
+        }
+      }
+    },
+    "Show Original": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’original"
+          }
+        }
+      }
+    },
+    "The effect %@ doesn't compile: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’effet %1$@ ne se compile pas : %2$@"
+          }
+        }
+      }
+    },
+    "The effect couldn't draw: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’afficher l’effet : %@"
+          }
+        }
+      }
+    },
     "This device can't draw the preview.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Cet appareil ne peut pas afficher l’aperçu."
+          }
+        }
+      }
+    },
+    "This device has no Metal GPU.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil ne dispose d’aucun processeur graphique Metal."
           }
         }
       }

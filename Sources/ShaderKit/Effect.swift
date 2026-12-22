@@ -18,6 +18,10 @@ public struct EffectText: Sendable, Hashable {
         return english
     }
 
+    /// The text in `locale`'s language (French when `locale` is French, else English).
+    /// Use this in SwiftUI views with `@Environment(\.locale)` so dynamic locale overrides apply.
+    public func inLanguage(_ locale: Locale) -> String { resolved(for: locale) }
+
     /// The text in the language the app's own text is in (its main bundle's first localization),
     /// so it matches the words around it even when the Mac runs in another language.
     public var inAppLanguage: String { resolved(in: .main) }
@@ -81,8 +85,8 @@ public struct Effect: Identifiable, Sendable, Hashable {
         var summary: EffectText?
         var credit = ""
         var parameters: [EffectParameter] = []
-        for raw in source.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+        for raw in source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             // "// @tag", with spaces or tabs between the slashes and the @.
             let comment = line.hasPrefix("//") ? line.dropFirst(2).drop(while: \.isWhitespace) : nil
             guard let comment, comment.hasPrefix("@") else {
@@ -90,23 +94,24 @@ public struct Effect: Identifiable, Sendable, Hashable {
             }
             let body = comment.dropFirst()
             let tag = body.prefix { !$0.isWhitespace }
-            let rest = body.dropFirst(tag.count).trimmingCharacters(in: .whitespaces)
+            let rest = body.dropFirst(tag.count).trimmingCharacters(in: .whitespacesAndNewlines)
             switch tag {
             case "name": name = Self.text(rest) ?? name
             case "summary": summary = Self.text(rest) ?? summary
             case "credit": credit = rest
             case "param":
-                let parts = rest.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                let parts = rest.split(separator: "|").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 let numbers = parts.first?.split(whereSeparator: \.isWhitespace) ?? []
-                guard parts.count >= 2, numbers.count == 4,
+                guard parts.count >= 2, !parts[1].isEmpty, numbers.count == 4,
                       let low = Float(numbers[1]), let high = Float(numbers[2]), let value = Float(numbers[3]),
+                      low.isFinite, high.isFinite, value.isFinite,
                       low < high, (low...high).contains(value)
                 else { throw ParseError.badParameter(line) }
                 guard !parameters.contains(where: { $0.id == numbers[0] }) else {
                     throw ParseError.duplicateParameter(String(numbers[0]))
                 }
                 let english = parts[1]
-                let french = parts.count > 2 ? parts[2] : nil
+                let french = parts.count > 2 && !parts[2].isEmpty ? parts[2] : nil
                 parameters.append(EffectParameter(id: String(numbers[0]), name: EffectText(english: english, french: french),
                                                   range: low...high, defaultValue: value))
             default: continue
@@ -126,7 +131,7 @@ public struct Effect: Identifiable, Sendable, Hashable {
     /// "English | Français"; nil when there is no English, so an empty line reads as missing.
     private static func text(_ value: String) -> EffectText? {
         let parts = value.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard let english = parts.first, !english.isEmpty else { return nil }
         let french = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
         return EffectText(english: english, french: french)
@@ -161,7 +166,10 @@ public struct Effect: Identifiable, Sendable, Hashable {
 /// The effects that come with ShaderKit.
 public enum EffectCatalog {
     /// The contract every effect's source follows; hosts compile it in front of the effect.
-    public static let prelude: String = (try? String(contentsOf: folder.appending(path: "Prelude.metal"), encoding: .utf8)) ?? ""
+    public static let prelude: String = {
+        guard let folder else { return "" }
+        return (try? String(contentsOf: folder.appending(path: "Prelude.metal"), encoding: .utf8)) ?? ""
+    }()
 
     /// An effect file that couldn't be read or whose header doesn't parse.
     public struct LoadError: Error, Equatable, CustomStringConvertible {
@@ -185,7 +193,12 @@ public enum EffectCatalog {
     public static var failures: [LoadError] { bundled.failures }
 
     /// Every bundled effect in picker order, throwing on the first that doesn't load.
-    public static func loadAll() throws -> [Effect] { try loadAll(from: folder) }
+    public static func loadAll() throws -> [Effect] {
+        guard let folder else {
+            throw LoadError(file: "Effects", message: "Bundled effects folder is missing.")
+        }
+        return try loadAll(from: folder)
+    }
 
     /// Every effect in `folder` (its `.metal` files but the prelude), throwing on the first that doesn't load.
     public static func loadAll(from folder: URL) throws -> [Effect] {
@@ -200,7 +213,7 @@ public enum EffectCatalog {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                .filter { $0.pathExtension == "metal" && $0.lastPathComponent != "Prelude.metal" }
+                .filter { $0.pathExtension.lowercased() == "metal" && $0.lastPathComponent != "Prelude.metal" }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
         } catch {
             return ([], [LoadError(file: folder.lastPathComponent, message: error.localizedDescription)])
@@ -221,9 +234,49 @@ public enum EffectCatalog {
         return (effects, failures)
     }
 
-    private static let bundled = loadEach(from: folder)
+    /// Built-in effects merged with custom `.metal` effects from `customFolder`.
+    /// Built-in effects keep their picker order; a custom effect with the same id replaces the
+    /// built-in one in place, and new custom effects follow in alphabetical order by id.
+    /// If `customFolder` does not exist, returns the built-in effects with no extra failures.
+    public static func loadMerged(including customFolder: URL) -> (effects: [Effect], failures: [LoadError]) {
+        guard FileManager.default.fileExists(atPath: customFolder.path) else {
+            return (bundled.effects, bundled.failures)
+        }
+        let custom = loadEach(from: customFolder)
+        return (merge(builtIn: bundled.effects, custom: custom.effects), bundled.failures + custom.failures)
+    }
+
+    /// Merges `builtIn` and `custom` effects: a custom effect with the same id replaces the
+    /// built-in one in place, and additional custom effects are appended sorted by id.
+    public static func merge(builtIn: [Effect] = all, custom: [Effect]) -> [Effect] {
+        var result = builtIn
+        var indexByID: [String: Int] = [:]
+        for (idx, effect) in result.enumerated() {
+            indexByID[effect.id] = idx
+        }
+        var extrasByID: [String: Effect] = [:]
+        for effect in custom {
+            if let idx = indexByID[effect.id] {
+                result[idx] = effect
+            } else {
+                extrasByID[effect.id] = effect
+            }
+        }
+        let extras = extrasByID.values.sorted { $0.id < $1.id }
+        return result + extras
+    }
+
+    private static let bundled: (effects: [Effect], failures: [LoadError]) = {
+        guard let folder else {
+            return ([], [LoadError(file: "Effects", message: "Bundled effects folder is missing.")])
+        }
+        return loadEach(from: folder)
+    }()
 
     public static func effect(id: String) -> Effect? { all.first { $0.id == id } }
 
-    static var folder: URL { Bundle.module.resourceURL!.appending(path: "Effects") }
+    static var folder: URL? {
+        Bundle.module.url(forResource: "Effects", withExtension: nil)
+            ?? Bundle.module.resourceURL?.appending(path: "Effects")
+    }
 }

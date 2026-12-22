@@ -1,5 +1,12 @@
 # Fix log
 
+## 2026-12-22 Hardening, localization, GPU optimizations and preview features
+
+Symptom: discrete Intel GPUs on macOS rejected `.shared` render-target readback without synchronization; huge dimensions could overflow `width * height * 4`; Windows CRLF `.metal` headers leaked `\r` or failed `@param` parsing; non-finite `@param` bounds (`nan`/`inf`) and `EffectValues.set` values were accepted; `TestPicture.scene(width: 1, height: 1)` divided by zero when `horizon == 0`; `EffectCatalog.folder` force-unwrapped `Bundle.module.resourceURL!`; negative slider ranges jittered horizontally; error overlays and UI text ignored dynamic `@Environment(\.locale)`.
+Cause: missing discrete-GPU `.managed` + blit sync path, unchecked dimension multiplication, `.whitespaces` instead of `.whitespacesAndNewlines`, missing `.isFinite` guards, unguarded integer division in `TestPicture.scene`, force unwrap on bundle URL, upper-bound-only slider sizing placeholder, and `Bundle.main`-only localization in SwiftUI views.
+Fix: select `.managed` with `blit.synchronize(resource:)` on non-unified-memory Macs; validate dimensions against `1...16384` with `multipliedReportingOverflow`; split headers with `whereSeparator: \.isNewline` (since `\r\n` is a single grapheme cluster in Swift), trim with `.whitespacesAndNewlines`, and require `.isFinite` in `@param` parsing and `EffectValues.set`; clamp `TestPicture.scene` sizes and `horizon = max(1, height * 5 / 8)`; safely unwrap `Bundle.module` resources; localize `EffectRenderer.Failure` and respect `@Environment(\.locale)` via `EffectText.inLanguage(_:)` and locale-aware `EffectParameterSlider.format(_:locale:)`; size sliders against both range endpoints; optimize `crt-tv.metal` and `Prelude.metal`, read GPU output directly into `Data`, bound the pipeline cache (LRU 32) without retaining `CGImage`, and add `previewImage`, before/after comparison, `EffectCatalog.loadMerged(including:)`, and `EffectSettingsStyle` environment injection.
+Rule: validate untrusted sizes and floats before allocating or passing to Metal/SwiftUI, never assume unified memory on macOS, and let SwiftUI views follow `@Environment(\.locale)`.
+
 ## 2026-12-21 Handheld LCD tinted the picture
 
 Symptom: at 4×, a blue sky came out teal; flat grey averaged 0.76 red, 1.07 green and 0.86 blue.
