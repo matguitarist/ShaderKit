@@ -33,7 +33,7 @@ macOS 14 or iOS 17 or later. `ShaderKit` itself has no SwiftUI.
 SwiftPM (`Package.swift`):
 
 ```swift
-.package(url: "https://github.com/matguitarist/ShaderKit", from: "0.3.0"),
+.package(url: "https://github.com/matguitarist/ShaderKit", from: "0.4.0"),
 // core target (Metal, no SwiftUI):
 .product(name: "ShaderKit", package: "ShaderKit"),
 // app target (SwiftUI previews and Settings section):
