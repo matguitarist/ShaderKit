@@ -332,6 +332,21 @@ struct RendererTests {
         #expect(await previews.sourceUploads == 1)
     }
 
+    @Test func aNewPictureIsNeverTakenForTheOneBefore() throws {
+        // Each picture is freed before the next is made, so they often share an address.
+        let effect = try #require(EffectCatalog.effect(id: "handheld-colors"))
+        let renderer = try EffectRenderer()
+        let values = effect.values(["muting": 0, "darkness": 0, "grid": 0])
+        for i in 0..<60 {
+            let grey = UInt8(i * 4)
+            let out = try autoreleasepool {
+                let picture = try EffectRenderer.image([UInt8]((0..<16).flatMap { _ in [grey, grey, grey, 255] }), width: 4, height: 4)
+                return try EffectRenderer.rgba(renderer.render(effect, values: values, picture: picture, width: 16, height: 16)).0
+            }
+            #expect(abs(Int(out[0]) - Int(grey)) <= 1, "picture \(i): \(out[0]) for \(grey)")
+        }
+    }
+
     @Test func aPreviewOvertakenByANewerOneIsDropped() async throws {
         let effect = try #require(EffectCatalog.effect(id: "lcd-grid"))
         let previews = try EffectPreviewRenderer()
@@ -394,12 +409,13 @@ struct RendererTests {
             return Array(out[((2 * 16 + 2) * 4)..<((2 * 16 + 2) * 4 + 3)])   // inside a pixel, off the grid
         }
         #expect(try drawn([255, 255, 255], [:]).allSatisfy { $0 >= 254 })
-        #expect(try drawn([0, 0, 0], [:]) == [0, 0, 0])
+        let black = try drawn([0, 0, 0], [:])
+        #expect(black == [0, 0, 0], "black: \(black)")
         let red = try drawn([255, 0, 0], ["muting": 1])
-        #expect(red[0] < 240 && red[1] > 40 && red[2] > 40)
+        #expect(red[0] < 240 && red[1] > 40 && red[2] > 40, "red: \(red)")
         // Everything at 0 is the picture as it was.
         let plain = try drawn([200, 90, 40], ["muting": 0, "darkness": 0, "grid": 0])
-        #expect(zip(plain, [200, 90, 40]).allSatisfy { abs(Int($0) - $1) <= 1 })
+        #expect(zip(plain, [200, 90, 40]).allSatisfy { abs(Int($0) - $1) <= 1 }, "plain: \(plain)")
     }
 
     @Test func twoPreviewsDontOvertakeEachOther() async throws {

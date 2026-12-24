@@ -47,8 +47,9 @@ public final class EffectRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private var pipelines = LRUCache<String, MTLRenderPipelineState>(capacity: maxCachedPipelines)
-    /// The last picture's identity and its uploaded texture (never retains the CPU-side `CGImage`).
-    private var source: (identity: SourceIdentity, texture: MTLTexture)?
+    /// The last picture and its uploaded texture. The picture is kept: once freed, a new one can take its
+    /// address, and an address alone would draw the old picture.
+    private var source: (picture: CGImage, texture: MTLTexture)?
     /// The last output texture, kept while the size stays the same.
     private var target: MTLTexture?
     /// How many times a picture was copied to the GPU, so a test can see the texture is kept.
@@ -168,10 +169,9 @@ public final class EffectRenderer {
         #endif
     }
 
-    /// The picture's texture, made again only when the picture's identity or geometry changes.
+    /// The picture's texture, made again only when the picture changes.
     private func sourceTexture(for picture: CGImage) throws -> MTLTexture {
-        let identity = SourceIdentity(picture)
-        if let source, source.identity == identity { return source.texture }
+        if let source, source.picture === picture { return source.texture }
         let (pixels, sw, sh) = try Self.rgba(picture)
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: sw, height: sh, mipmapped: false)
         desc.usage = .shaderRead
@@ -181,7 +181,7 @@ public final class EffectRenderer {
             guard let baseAddress = raw.baseAddress else { throw Failure.render("can't read the picture") }
             texture.replace(region: MTLRegionMake2D(0, 0, sw, sh), mipmapLevel: 0, withBytes: baseAddress, bytesPerRow: sw * 4)
         }
-        source = (identity, texture)
+        source = (picture, texture)
         sourceUploads += 1
         return texture
     }
@@ -194,26 +194,6 @@ public final class EffectRenderer {
         guard let texture = device.makeTexture(descriptor: desc) else { throw Failure.render("no texture") }
         target = texture
         return texture
-    }
-
-    private struct SourceIdentity: Equatable {
-        let imageID: ObjectIdentifier
-        let providerID: ObjectIdentifier?
-        let width: Int
-        let height: Int
-        let bytesPerRow: Int
-        let bitsPerComponent: Int
-        let bitsPerPixel: Int
-
-        init(_ image: CGImage) {
-            imageID = ObjectIdentifier(image)
-            providerID = image.dataProvider.map(ObjectIdentifier.init)
-            width = image.width
-            height = image.height
-            bytesPerRow = image.bytesPerRow
-            bitsPerComponent = image.bitsPerComponent
-            bitsPerPixel = image.bitsPerPixel
-        }
     }
 
     /// Simple bounded LRU cache used for compiled Metal pipelines.

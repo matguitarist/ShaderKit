@@ -348,18 +348,15 @@ public struct EffectPreview: View {
         let values: [String: Float]
         let size: CGSize
         let scale: CGFloat
-        let imageID: ObjectIdentifier?
-        let imageWidth: Int
-        let imageHeight: Int
+        /// The picture itself, not its address, which a new picture can take once this one is freed.
+        let previewImage: CGImage?
 
         init(effect: Effect, values: [String: Float], size: CGSize, scale: CGFloat, previewImage: CGImage? = nil) {
             self.effect = effect
             self.values = values
             self.size = size
             self.scale = scale
-            self.imageID = previewImage.map(ObjectIdentifier.init)
-            self.imageWidth = previewImage?.width ?? 0
-            self.imageHeight = previewImage?.height ?? 0
+            self.previewImage = previewImage
         }
     }
 
